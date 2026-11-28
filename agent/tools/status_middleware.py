@@ -39,7 +39,7 @@ _REPORT_INTENT = ("报告", "使用情况", "使用记录", "使用数据")
 _DATA_INTENT = ("清洁效率", "耗材状态", "耗材", "记录")
 _MATERIALS = ("木地板", "瓷砖", "大理石", "复合地板", "防滑砖", "短毛地毯", "长毛地毯", "混合地面")
 _PETS = ("猫", "狗", "宠物")
-_USER_ID_RE = re.compile(r"^\d{3,}$")
+_USER_ID_RE = re.compile(r"^[\w-]{1,128}$")
 _MONTH_RE = re.compile(r"^\d{4}-\d{2}$")
 _USER_MONTH_RE = re.compile(r"(20\d{2}-\d{2})")
 

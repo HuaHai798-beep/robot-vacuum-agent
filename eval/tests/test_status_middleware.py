@@ -119,5 +119,18 @@ def test_repeat_tool_counter():
     assert count_repeat_tool_calls(calls) == 1
 
 
+def test_second_report_ignores_previous_turn_tools():
+    messages = [
+        HumanMessage(content="给我上月报告"),
+        _ai(("fetch_external_data", {"user_id": "1001", "month": "2026-10"})),
+        _tool('{"效率": "80%"}', "fetch_external_data"),
+        HumanMessage(content="给我 2024-02 的报告"),
+    ]
+    text = build_status_text(messages)
+    assert "data: no" in text, text
+    assert "2024-02（用户指定）" in text, text
+    assert "get_user_id()" in text, text
+
+
 if __name__ == "__main__":
     sys.exit(run_all(globals()))

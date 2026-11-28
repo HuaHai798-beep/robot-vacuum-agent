@@ -102,7 +102,10 @@ class DeviceMemory:
                             trace["operation"] = "clarify"
                             return "请确认是哪台设备：" + "、".join(choices), text
                         if not choices:
-                            return "还没有设备画像，请告诉我设备的型号或别名。", text
+                            if MODEL_QUESTION.search(text):
+                                trace["operation"] = "clarify"
+                                return "还没有设备画像，请告诉我设备的型号或别名。", text
+                            return None, text
                         selected = choices[0]
                     elif MODEL_QUESTION.search(text) and re.search(r"(?:的|是)什么型号", text):
                         trace["operation"] = "read"
