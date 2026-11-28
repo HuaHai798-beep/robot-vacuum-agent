@@ -168,7 +168,12 @@ def build_status_text(messages, report_mode: bool = False, max_rounds: int | Non
     if not status_enabled():
         return ""
 
-    calls, args, outputs, tool_rounds = _scan_messages(messages)
+    turns = list(messages or [])
+    for index in range(len(turns) - 1, -1, -1):
+        if getattr(turns[index], "type", "") == "human":
+            turns = turns[index + 1:]
+            break
+    calls, args, outputs, tool_rounds = _scan_messages(turns)
     need_report, data_like = _intent(messages)
     rich = bool(report_mode or data_like)
 

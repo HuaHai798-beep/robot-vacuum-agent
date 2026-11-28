@@ -1,3 +1,4 @@
+from langchain.tools import ToolRuntime
 from langchain_core.tools import tool
 from rag.rag_service import RagSummarizeService
 
@@ -62,8 +63,9 @@ def get_user_location() -> str:
     return USER_CITY
 
 @tool(description="当前用户 ID（纯字符串）；无依赖时可与其他工具并行调用")
-def get_user_id() -> str:
-    return USER_ID
+def get_user_id(runtime: ToolRuntime = None) -> str:
+    owner = (runtime.context or {}).get('demo_user_id') if runtime else None
+    return owner or USER_ID
 
 @tool(description="获取月份 YYYY-MM；offset=0 当前月，-1 上个月，1 下个月；推荐并行调用")
 def get_current_month(offset: int = 0) -> str:
@@ -108,13 +110,14 @@ def generate_external_data():
 
 
 @tool(description="按用户和月份取使用记录（纯字符串 JSON）；仅限当前用户，无记录返回结构化提示")
-def fetch_external_data(user_id: str, month: str) -> str:
-    generate_external_data()
-
-    # 越权校验：只允许查询当前登录用户
-    if str(user_id).strip() != str(CURRENT_USER_ID):
-        logger.warning(f"[fetch_external_data]越权拦截：请求 {user_id}，当前用户 {CURRENT_USER_ID}")
+def fetch_external_data(user_id: str, month: str, runtime: ToolRuntime = None) -> str:
+    owner = (runtime.context or {}).get("demo_user_id") if runtime else None
+    owner = owner or CURRENT_USER_ID
+    if user_id != str(owner):
+        logger.warning("[fetch_external_data]用户与请求身份不一致")
         return "无权查询其他用户的使用记录，我只能查看当前登录用户的数据。"
+
+    generate_external_data()
 
     try:
         return json.dumps(external_data[user_id][month], ensure_ascii=False)

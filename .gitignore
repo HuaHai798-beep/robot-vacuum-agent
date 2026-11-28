@@ -16,6 +16,9 @@ __pycache__/
 # 向量库与运行时产物（可重建，且是二进制大文件）
 chroma_db/
 *.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+.agent_memory/
 md5.text
 
 # 备份与日志
