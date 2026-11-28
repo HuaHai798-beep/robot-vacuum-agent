@@ -18,6 +18,10 @@
 """
 import argparse
 import hashlib
+import math
+import tempfile
+import uuid
+from contextlib import ExitStack
 import os
 import json
 import re
@@ -63,13 +67,16 @@ def dataset_sha256(path: Path = DATASET) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
 
 
-def git_commit() -> str:
+def source_revision() -> dict:
+    """在调用模型前取证。HEAD 和未提交状态分别记录，tag 仅作实验标签。"""
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(ROOT), *args], text=True,
+                                       stderr=subprocess.DEVNULL, timeout=10).strip()
     try:
-        out = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"],
-                             capture_output=True, text=True, timeout=10)
-        return out.stdout.strip() or "unknown"
-    except Exception:
-        return "unknown"
+        return {"git_commit": git("rev-parse", "HEAD"),
+                "git_dirty": bool(git("status", "--porcelain", "--untracked-files=normal"))}
+    except (OSError, subprocess.SubprocessError):
+        return {"git_commit": "unknown", "git_dirty": None}
 
 
 def current_model() -> str:
@@ -332,7 +339,7 @@ def run_agent(agent, case: dict) -> dict:
         {"messages": messages},
         stream_mode="values",
         context={"report": False},
-        config={"configurable": {"thread_id": case.get("thread") or f"t_{case['id']}"}},
+        config={"configurable": {"thread_id": f"eval-{case['id']}-{uuid.uuid4().hex}"}},
     ):
         final = chunk
     latency = round(time.perf_counter() - t0, 2)
@@ -580,7 +587,8 @@ def judge_answer(question: str, answer: str,
         rel = float(data.get("relevance", 0))
     except Exception:
         rel = 0.0
-    return {"faithful": bool(data.get("faithful", False)),
+    return {"judge_valid": isinstance(data.get("faithful"), bool),
+            "faithful": bool(data.get("faithful", False)),
             "relevance": rel,
             "unsupported": data.get("unsupported", []) if isinstance(data.get("unsupported"), list) else [],
             "judge_rubric": bucket,
@@ -720,40 +728,73 @@ def summarize(results: list, price: dict, rerank_price: dict | None = None) -> d
     }
 
 
-def enforce_gate(cur: dict, gate_path: str, ds_hash: str) -> bool:
-    """发布闸门：通过率不降、tokens_in 涨幅≤10%、忠实度跌幅≤2pp。"""
-    p = Path(gate_path)
-    if not p.exists():
-        print(f"\n⚠️ 闸门文件不存在：{gate_path}（跳过闸门）")
-        return True
-    raw = json.loads(p.read_text(encoding="utf-8"))
-    gm = raw.get("metrics") or {}
-    checks = []
-    if raw.get("dataset_sha256") and raw["dataset_sha256"] != ds_hash:
-        checks.append(("数据集", False, f"sha {raw['dataset_sha256']} ≠ {ds_hash}（闸门基线不是同一数据集）"))
-    else:
-        checks.append(("数据集", True, "sha 一致"))
-    if gm.get("pass_rate") is not None and cur.get("pass_rate") is not None:
-        checks.append(("通过率不降", cur["pass_rate"] >= gm["pass_rate"],
-                       f"{cur['pass_rate']}% vs 基线 {gm['pass_rate']}%"))
-    if gm.get("avg_tokens_in") and cur.get("avg_tokens_in"):
-        limit = gm["avg_tokens_in"] * 1.10
-        checks.append(("tokens_in ≤ +10%", cur["avg_tokens_in"] <= limit,
-                       f"{cur['avg_tokens_in']:.0f} vs 基线 {gm['avg_tokens_in']:.0f}（上限 {limit:.0f}）"))
-    if gm.get("faithfulness") is not None and cur.get("faithfulness") is not None:
-        checks.append(("忠实度 ≥ 基线-2pp", cur["faithfulness"] >= gm["faithfulness"] - 2.0,
-                       f"{cur['faithfulness']}% vs 基线 {gm['faithfulness']}%"))
-    if gm.get("repeat_tool_calls_total") is not None and cur.get("repeat_tool_calls_total") is not None:
-        checks.append(("重复工具调用不增加", cur["repeat_tool_calls_total"] <= gm["repeat_tool_calls_total"],
-                       f"{cur['repeat_tool_calls_total']} vs 基线 {gm['repeat_tool_calls_total']}"))
-    ok_all = all(ok for _, ok, _ in checks)
-    print("\n" + "=" * 74)
-    print("发布闸门（不许退化）")
-    for name, ok, detail in checks:
-        print(f"  {'✓' if ok else '✗'} {name}：{detail}")
-    print("=" * 74)
-    print("✓ 闸门通过，可以发版" if ok_all else "✗ 闸门未通过：本版不应发布（先修回归或明确降级原因）")
-    return ok_all
+def comparison_errors(baseline: dict, run: dict) -> list[str]:
+    """比较和发布共用身份、数据范围检查，子集不能与整集横比。"""
+    fields = ["dataset_sha256", "dataset_size", "model", "judge_version", "judge"]
+    if baseline.get("judge") or run.get("judge"):
+        fields.extend(["judge_provider", "judge_model"])
+    errors = []
+    for key in fields:
+        actual, expected = run.get(key), baseline.get(key)
+        if expected in (None, "") or actual in (None, "") or actual != expected:
+            errors.append(f"{key}: 本次 {actual!r} / 基线 {expected!r}")
+    if run.get("executed_size") != run.get("dataset_size"):
+        errors.append("当前运行没有覆盖整个数据集")
+    if (baseline.get("metrics") or {}).get("n") != baseline.get("dataset_size"):
+        errors.append("基线样本数与数据集大小不符")
+    return errors
+
+
+def gate_errors(cur: dict, baseline: dict, run: dict) -> list[str]:
+    errors = comparison_errors(baseline, run)
+    if not run.get("judge") or run.get("mode") != "full":
+        errors.append("发布需要端到端运行并启用 Judge")
+    if not cur.get("n") or cur.get("n") != run.get("dataset_size"):
+        errors.append("无法验收空集或不完整的结果")
+    if run.get("judged_cases") != cur.get("n"):
+        errors.append("存在缺少有效 Judge 结果的样本")
+
+    previous = baseline.get("metrics") or {}
+    required = ["pass_rate", "avg_tokens_in", "faithfulness"]
+    if previous.get("repeat_tool_calls_total") is not None:
+        required.append("repeat_tool_calls_total")
+    for key in required:
+        for label, values in (("基线", previous), ("本次", cur)):
+            value = values.get(key)
+            if type(value) not in (int, float) or not math.isfinite(value):
+                errors.append(f"{label}缺少有效指标 {key}")
+            elif key == "avg_tokens_in" and value <= 0:
+                errors.append(f"{label}没有实际输入用量")
+    if errors:
+        return errors
+    if cur["pass_rate"] < previous["pass_rate"]:
+        errors.append("通过率低于基线")
+    if cur["avg_tokens_in"] > previous["avg_tokens_in"] * 1.10:
+        errors.append("平均输入 token 超过基线 110%")
+    if cur["faithfulness"] < previous["faithfulness"] - 2.0:
+        errors.append("忠实度低于基线超过 2 个百分点")
+    if "repeat_tool_calls_total" in required and cur["repeat_tool_calls_total"] > previous["repeat_tool_calls_total"]:
+        errors.append("重复工具调用数增加")
+    return errors
+
+
+def read_baseline(path: Path) -> dict:
+    baseline = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(baseline, dict) or not isinstance(baseline.get("metrics"), dict):
+        raise ValueError("基线缺少 metrics 对象")
+    return baseline
+
+
+def enforce_gate(cur: dict, gate_path: str, run: dict) -> bool:
+    try:
+        errors = gate_errors(cur, read_baseline(Path(gate_path)), run)
+    except (OSError, ValueError) as exc:
+        errors = [f"无法读取闸门基线 {gate_path}: {exc}"]
+    if errors:
+        print("✗ 发布闸门未通过：" + "；".join(errors))
+        return False
+    print("✓ 发布闸门通过")
+    return True
 
 
 def print_summary(cur: dict, base: dict | None, judge_version: str):
@@ -825,6 +866,11 @@ def preflight(model: str) -> tuple[bool, str]:
 
 
 def main():
+    with ExitStack() as resources:
+        run_evaluation(resources)
+
+
+def run_evaluation(resources):
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--category", default="")
@@ -873,7 +919,7 @@ def main():
     rerank_price = load_rerank_price()
     ds_path = Path(args.dataset) if args.dataset else DATASET
     ds_hash = dataset_sha256(ds_path)
-    commit = git_commit()
+    revision = source_revision()
     all_cases = [json.loads(l) for l in ds_path.read_text(encoding="utf-8").splitlines() if l.strip()]
     print(f"判据: {JUDGE_VERSION} | 模型: {model} | 价格: 入{price['input']}/出{price['output']} 元每千token | 数据集: {len(all_cases)} 条 (sha={ds_hash})")
 
@@ -897,6 +943,8 @@ def main():
         cases = [c for c in cases if c["id"] in want_ids]
     if args.limit:
         cases = cases[: args.limit]
+    if args.save_baseline and (not cases or len(cases) != len(all_cases)):
+        ap.error("保存基线需要完整数据集")
     mode_label = "检索层(no-llm)" if args.no_llm else "端到端(full)"
     print(f"本次用例: {len(cases)} | 重复: {args.repeat} | judge: {'开' if args.judge else '关'} | 模式: {mode_label}")
 
@@ -909,7 +957,8 @@ def main():
     agent = None
     if not args.no_llm:
         from agent.react_agent import ReactAgent
-        agent = ReactAgent().agent
+        memory_dir = resources.enter_context(tempfile.TemporaryDirectory(prefix="agent-eval-"))
+        agent = resources.enter_context(ReactAgent(memory_dir=memory_dir)).agent
 
     results = []
     for i, case in enumerate(cases, 1):
@@ -924,7 +973,11 @@ def main():
             if not args.no_llm:
                 from rag import rag_service as _rag_mod
                 _rag_mod.take_rag_trace()          # 清空上一个用例的检索轨迹
-                runs = [run_with_retry(run_agent, agent, case) for _ in range(max(1, args.repeat))]
+                runs = [run_with_retry(run_agent, agent, case)]
+                first_trace = _rag_mod.take_rag_trace()
+                for _ in range(1, args.repeat):
+                    runs.append(run_with_retry(run_agent, agent, case))
+                    _rag_mod.take_rag_trace()
                 rec.update(runs[0])
                 rec = grade(case, rec)
                 if args.repeat > 1:
@@ -938,7 +991,7 @@ def main():
                     rec["run_passes"] = passes
                 if rec.get("answer") and (args.judge or not args.no_numbers):
                     # v1.9：评分依据 = 模型实际看到的资料（RAG 上下文 + 所有工具返回）
-                    trace = _rag_mod.take_rag_trace()
+                    trace = first_trace
                     ctx_parts = [t["context"] for t in trace if t.get("context")]
                     rec["eval_ctx_docs"] = sum(int(t.get("n_docs") or 0) for t in trace)
                     rec["rewrite_used"] = sum(1 for t in trace if t.get("rewrite_used"))
@@ -979,29 +1032,32 @@ def main():
             time.sleep(args.delay)
 
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    ts = datetime.now().strftime("%Y%m%d_%H%M")
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     out_file = RESULTS_DIR / f"run_{ts}.jsonl"
     out_file.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in results), encoding="utf-8")
 
     # v2.0：sidecar 元数据 —— 下游脚本（judge 校准 / 报告生成）不再依赖 baseline 才知道用的是哪个 judge
     meta_file = out_file.with_suffix(".meta.json")
-    meta_file.write_text(json.dumps({
+    run = {
         "timestamp": datetime.now().isoformat(timespec="seconds"),
         "judge_version": JUDGE_VERSION,
         "judge": bool(args.judge),
-        "judge_provider": args.judge_provider or "",
-        "judge_model": args.judge_model or "",
+        "judge_provider": (args.judge_provider or rag_conf.get("chat_provider") or "dashscope") if args.judge else None,
+        "judge_model": (args.judge_model or model) if args.judge else None,
         "model": model,
         "dataset_sha256": ds_hash,
         "dataset_size": len(all_cases),
-        "git_commit": commit,
+        **revision,
+        "executed_size": len(results),
+        "judged_cases": sum(r.get("judge_valid") is True for r in results),
+        "mode": "no_llm" if args.no_llm else "full",
         "tag": args.tag,
         "rerank": {
             "method": chroma_conf.get("rerank_method"),
             "model": chroma_conf.get("rerank_model"),
             "candidates": chroma_conf.get("rerank_candidates"),
         },
-    }, ensure_ascii=False, indent=2), encoding="utf-8")
+    }
 
     cur = summarize(results, price, rerank_price)
     if args.repeat > 1:
@@ -1012,25 +1068,12 @@ def main():
     base = None
     compare_path = Path(args.compare) if args.compare else baseline_path
     if compare_path.exists():
-        raw = json.loads(compare_path.read_text(encoding="utf-8"))
-        reasons, soft = [], []
-
-        # 让"缺失"可见：旧格式基线（26 条时代）没有 model/judge/dataset 字段，
-        # 以前会被当成"没差异"直接放行 → 48 条 vs 26 条静默误比。这里改成 fail-closed。
-        missing = [k for k in ("model", "judge_version", "dataset_sha256") if not raw.get(k)]
-        if missing:
-            reasons.append(f"基线缺少 {'/'.join(missing)} 字段，无法确认口径（疑似旧格式基线）")
-
-        if raw.get("model") and raw["model"] != model:
-            reasons.append(f"模型 {raw['model']} ≠ {model}")
-        if raw.get("judge_version") and raw["judge_version"] != JUDGE_VERSION:
-            reasons.append(f"判据 {raw['judge_version']} ≠ {JUDGE_VERSION}")
-        # v2.1：数据集 sha 必须进闸门，否则 48 条 vs 30 条会被当成同一把尺子
-        if raw.get("dataset_sha256") and raw["dataset_sha256"] != ds_hash:
-            reasons.append(f"数据集 sha {raw['dataset_sha256']} ≠ {ds_hash}"
-                           f"（{raw.get('dataset_size')} 条 vs {len(all_cases)} 条）")
-        if raw.get("judge_model") and args.judge_model and raw["judge_model"] != args.judge_model:
-            reasons.append(f"judge 模型 {raw['judge_model']} ≠ {args.judge_model}")
+        try:
+            raw = read_baseline(compare_path)
+        except (OSError, ValueError) as exc:
+            print(f"无法读取比较基线 {compare_path}: {exc}")
+            raw = {}
+        reasons, soft = comparison_errors(raw, run), []
         rr = raw.get("rerank") or {}
         cur_rr = {"method": chroma_conf.get("rerank_method"), "model": chroma_conf.get("rerank_model")}
         if rr.get("method") and rr["method"] != cur_rr["method"]:
@@ -1053,7 +1096,10 @@ def main():
             base = dict(raw.get("metrics") or {}, judge_version=raw.get("judge_version"))
 
     print_summary(cur, base, JUDGE_VERSION)
-    if args.gate and not enforce_gate(cur, args.gate, ds_hash):
+    gate_passed = enforce_gate(cur, args.gate, run) if args.gate else None
+    run.update(metrics=cur, gate_passed=gate_passed)
+    meta_file.write_text(json.dumps(run, ensure_ascii=False, indent=2), encoding="utf-8")
+    if gate_passed is False:
         print(f"\n明细（未写基线）: {out_file}")
         sys.exit(3)
     if args.no_llm:
@@ -1084,19 +1130,9 @@ def main():
                 print(f"         回答: {r['answer'][:60]}...")
 
     payload = {
-        "timestamp": datetime.now().isoformat(timespec="seconds"),
-        "judge_version": JUDGE_VERSION,
-        "model": model,
+        **run,
         "price": price,
-        "dataset_sha256": ds_hash,
-        "dataset_size": len(all_cases),
-        "git_commit": commit,
-        "tag": args.tag,
         "repeat": args.repeat,
-        "judge": args.judge,
-        "mode": "no_llm" if args.no_llm else "full",
-        "judge_provider": args.judge_provider or "",
-        "judge_model": args.judge_model or "",
         "errors": len(errors),
         "metrics": cur,
         # v1.9：把重排配置与单价写进基线，保证「同一份基线 = 同一套检索配置」
@@ -1114,7 +1150,7 @@ def main():
         "query_rewrite": bool(rag_conf.get("query_rewrite", True)) and not bool(args.no_rewrite),
         "results_file": str(out_file),
     }
-    if args.save_baseline or not baseline_path.exists():
+    if args.save_baseline:
         if errors:
             print(f"\n✗ 存在 {len(errors)} 条系统级错误，拒绝写入基线")
         else:
