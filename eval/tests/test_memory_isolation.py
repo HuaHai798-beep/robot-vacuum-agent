@@ -1,64 +1,79 @@
-# -*- coding: utf-8 -*-
-"""记忆隔离测试（前置骨架）：验证「同一 thread 记得住、不同 thread 不串味」。
+"""SQLite checkpoint and profile isolation through the same entry point as the CLI.
 
-现状：agent 尚未接入 checkpointer（`create_agent` 没有 `checkpointer=`）→ 本用例 SKIP。
-       等 T13 落地记忆管理后，本用例会自动开始跑，并且**真的会失败**（有 assert）。
-
-v2.1 后修 P1：从"只 print"改成 `def test_*` + assert，SKIP 走 _harness.skip。
-用法：python eval/tests/test_memory_isolation.py
+Model responses in these tests are deterministic. run_memory_eval.py --live exercises
+the real provider, knowledge base and process restart separately.
 """
+import os
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-from _harness import run_all, skip
-
-PROBES = [
-    ("我家 120 平，木地板，养了猫", "what_is_my_home"),   # 写入
-    ("我家多大面积来着？", "recall_same_thread"),          # 同 thread 应记得 120
-]
+from _harness import run_all
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
 
 
-def has_checkpointer() -> bool:
-    try:
+class RecallModel(BaseChatModel):
+    @property
+    def _llm_type(self):
+        return "memory-isolation-fixture"
+
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+    def _generate(self, messages, **kwargs):
+        recalled = any(isinstance(m, HumanMessage) and "松果七号" in m.content for m in messages)
+        msg = AIMessage(content="松果七号" if recalled else "未知代号")
+        return ChatResult(generations=[ChatGeneration(message=msg)])
+
+
+def ask(agent, question, user, thread):
+    return "".join(agent.execute_stream(question, user_id=user, thread_id=thread)).strip()
+
+
+def test_checkpoint_recovers_and_scopes_history():
+    # Existing module-level provider constructors require credentials even for
+    # local tools. Use placeholders; only RecallModel receives chat requests.
+    with patch.dict(os.environ, DEEPSEEK_API_KEY="offline", DASHSCOPE_API_KEY="offline"):
         from agent.react_agent import ReactAgent
-        agent = ReactAgent().agent
-        # create_agent(checkpointer=...) 后，图对象上会有 checkpointer 属性
-        return getattr(agent, "checkpointer", None) is not None
-    except Exception as e:
-        print(f"[skip] 无法构建 agent：{type(e).__name__}: {e}")
-        return False
+        with TemporaryDirectory() as tmp, patch("agent.react_agent.build_chat_model", return_value=RecallModel()):
+            with ReactAgent(memory_dir=tmp) as first:
+                ask(first, "本轮咨询的临时代号是松果七号。", "user:a", "b")
+            with ReactAgent(memory_dir=tmp) as second:
+                assert ask(second, "刚才是什么代号？", "user:a", "b") == "松果七号"
+                assert ask(second, "刚才是什么代号？", "user:a", "new") == "未知代号"
+                assert ask(second, "刚才是什么代号？", "user", "a:b") == "未知代号"
+                assert ask(second, "刚才是什么代号？", "bob", "b") == "未知代号"
 
 
-def _ask(agent, q: str, thread: str) -> str:
-    final = None
-    for chunk in agent.stream({"messages": [{"role": "user", "content": q}]},
-                              stream_mode="values", context={"report": False},
-                              config={"configurable": {"thread_id": thread}}):
-        final = chunk
-    return (final["messages"][-1].content or "").strip()
+def test_shared_device_alias_is_owner_scoped():
+    with patch.dict(os.environ, DEEPSEEK_API_KEY="offline", DASHSCOPE_API_KEY="offline"):
+        from agent.react_agent import ReactAgent
+        with TemporaryDirectory() as tmp, patch("agent.react_agent.build_chat_model", return_value=RecallModel()):
+            with ReactAgent(memory_dir=tmp) as agent:
+                ask(agent, "/记住 客厅 型号 A137", "alice", "s")
+                ask(agent, "/记住 客厅 型号 B022", "bob", "s")
+                assert "A137" in ask(agent, "/查看 客厅", "alice", "new")
+                ask(agent, "/忘记 客厅", "alice", "new")
+                assert "A137" not in ask(agent, "/查看 客厅", "alice", "s")
+                assert "B022" in ask(agent, "/查看 客厅", "bob", "s")
 
 
-def test_memory_isolation():
-    """同一 thread 的第二轮要记得 120 平；换新 thread 不能继承上一用户画像"""
-    if not has_checkpointer():
-        skip("尚未接入 checkpointer（记忆管理未实现）：同一 thread 记不住、跨 thread 也无从验证")
-
-    from agent.react_agent import ReactAgent
-    agent = ReactAgent().agent
-
-    _ask(agent, PROBES[0][0], "mem_iso_a")                       # 第一轮：写入画像
-    a2 = _ask(agent, PROBES[1][0], "mem_iso_a")                  # 第二轮：同 thread 应记得
-    b1 = _ask(agent, "我家多大面积来着？", "mem_iso_b")            # 新 thread：不应继承
-
-    print("同 thread 第二轮回答：", a2[:120])
-    print("新 thread 回答：      ", b1[:120])
-
-    assert "120" in a2, f"同一 thread 第二轮没记住「120 平」：{a2[:100]}"
-    assert "120" not in b1, f"新 thread 串味了（继承了上一个用户的画像）：{b1[:100]}"
+def test_generic_maintenance_reaches_graph_without_a_profile():
+    # MEM07: the phrase "这台" used to intercept the whole turn, leaving no
+    # checkpoint for a later conversational recall.
+    with patch.dict(os.environ, DEEPSEEK_API_KEY="offline", DASHSCOPE_API_KEY="offline"):
+        from agent.react_agent import ReactAgent
+        with TemporaryDirectory() as tmp, patch("agent.react_agent.build_chat_model", return_value=RecallModel()):
+            with ReactAgent(memory_dir=tmp) as agent:
+                question = "这台机器的滤网叫松果七号。滤网能用洗涤剂清洗吗？"
+                assert ask(agent, question, "alice", "s") == "松果七号"
+                assert question in ask(agent, "/历史", "alice", "s")
 
 
 if __name__ == "__main__":

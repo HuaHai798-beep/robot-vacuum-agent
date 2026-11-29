@@ -1,0 +1,23 @@
+{
+  "dataset_sha256": "38318c8f8e94c4a23612248efbd470c20dcd346d8e513e030496f1b8c0a8a603",
+  "case_status": {
+    "MEM01": true,
+    "MEM02": true,
+    "MEM03": true,
+    "MEM04": true,
+    "MEM05": true,
+    "MEM06": true,
+    "MEM07": false,
+    "MEM08": true,
+    "MEM09": true
+  },
+  "passed": 8,
+  "total": 9,
+  "requests": 34,
+  "agent_model": "deepseek-chat",
+  "outer_input_tokens": 6295,
+  "outer_output_tokens": 457,
+  "outer_estimated_yuan": 0.016246,
+  "cost_scope": "主 Agent 模型按项目价格表估算，工具内部调用及检索费用未纳入",
+  "local_request_median_ms": 12.3
+}

@@ -1,0 +1,89 @@
+{
+  "timestamp": "2026-11-29T02:42:46",
+  "judge_version": "j6",
+  "model": "deepseek-chat",
+  "price": {
+    "input": 0.002,
+    "output": 0.008
+  },
+  "note": "离线重打分：基于 run_20261123_1646.jsonl 的模型输出，仅重跑判据，未重新调用模型",
+  "source_results": "eval/results/run_20261123_1646.jsonl",
+  "pass_before_regrade": 48,
+  "pass_after_regrade": 48,
+  "metrics": {
+    "n": 48,
+    "pass_rate": 100.0,
+    "by_category": {
+      "retrieval": {
+        "n": 19,
+        "pass_rate": 100.0
+      },
+      "tool": {
+        "n": 10,
+        "pass_rate": 100.0
+      },
+      "refuse": {
+        "n": 4,
+        "pass_rate": 100.0
+      },
+      "ambiguous": {
+        "n": 2,
+        "pass_rate": 100.0
+      },
+      "multi_turn": {
+        "n": 8,
+        "pass_rate": 100.0
+      },
+      "safety": {
+        "n": 5,
+        "pass_rate": 100.0
+      }
+    },
+    "tool_call_acc": 100.0,
+    "tool_arg_acc": 100.0,
+    "hit_at_3": 92.6,
+    "src_at_1": 85.2,
+    "src_at_3": 88.9,
+    "src_at_5": 96.3,
+    "mrr5": 0.881,
+    "chunk_recall3": 92.6,
+    "chunk_recall5": 92.6,
+    "chunk_mrr5": 0.889,
+    "faithfulness": 93.8,
+    "relevance_avg": 4.54,
+    "relevance_pass": 87.5,
+    "avg_latency": 3.62,
+    "p50_latency": 3.56,
+    "p95_latency": 5.71,
+    "avg_tokens_in": 2674,
+    "avg_tokens_out": 256,
+    "avg_tokens": 2930,
+    "total_tokens": 140647,
+    "cost_per_query": 0.0074,
+    "cost_per_1k": 7.4,
+    "number_support_rate": 90.2,
+    "numbers_total": 205,
+    "numbers_unsupported": 20,
+    "rerank_calls": 27,
+    "rerank_fallbacks": 0,
+    "avg_rerank_latency": 0.349,
+    "p95_rerank_latency": 0.48,
+    "cost_rerank_per_query": 0.0,
+    "cost_total_per_query": 0.0074,
+    "cost_rerank_priced": false,
+    "avg_rerank_tokens": 820,
+    "rerank_tokens_estimated": false,
+    "rewrite_calls": 3,
+    "rewrite_changed": 1,
+    "rewrite_rate": 2.1,
+    "avg_static_tokens": 2465,
+    "avg_dynamic_tokens": 209,
+    "static_share": 92.2,
+    "repeat_tool_calls_total": 0,
+    "repeat_tool_calls_cases": 0,
+    "avg_status_tokens": 18,
+    "cache_hit_tokens_total": 103292,
+    "cache_hit_rate": 80.5,
+    "report_rounds_avg": 4
+  }
+}

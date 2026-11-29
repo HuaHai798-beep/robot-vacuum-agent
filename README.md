@@ -1,4 +1,4 @@
-﻿# 扫地机器人智能客服 Agent
+# 扫地机器人智能客服 Agent
 
 [![version](https://img.shields.io/github/v/tag/HuaHai798-beep/robot-vacuum-agent?label=version&v=2)](https://github.com/HuaHai798-beep/robot-vacuum-agent/tags)
 
@@ -6,8 +6,7 @@
 
 > 个人学习 / 作品集项目：知识库与外部记录均为演示数据，不代表任何品牌官方说法。
 
-**当前版本 v2.4**：48 条评测集 **100% 通过**、忠实度 **93.8%**、P95 **5.71s**、单次成本 **0.0078 元**；
-核心机制是「状态栏（代码维护任务状态）+ 静态前缀（缓存友好）+ 评测闸门（不许退化）」。
+**当前版本 v2.5「会话持久化与用户设备记忆」**。CLI 支持多次独立请求、重启后恢复会话，以及同一演示用户跨会话查看、更正和删除设备画像。详见 [发布说明](docs/RELEASE_v2.5.md) 和 [交付说明 PDF](docs/v2.5_交付说明.pdf)。
 
 ---
 
@@ -59,7 +58,7 @@ set DASHSCOPE_API_KEY=sk-xxxx      # 嵌入模型
 set DEEPSEEK_API_KEY=sk-xxxx       # 对话模型（默认 provider）
 
 python rag/vector_store.py         # 1) 建库（md5 去重，重复跑只会跳过）
-python agent/react_agent.py        # 2) 跑一次问答
+python -m agent.react_agent --user 1001 --thread demo   # 2) 进入交互模式
 python eval/run_eval.py            # 3) 跑评测（自动预检额度）
 python eval/run_eval.py --judge --judge-model deepseek-reasoner \
   --gate eval/baselines/baseline_v22.json     # 4) 带闸门的发布校验
@@ -70,6 +69,27 @@ python eval/run_eval.py --judge --judge-model deepseek-reasoner \
 
 ---
 
+## 会话与设备记忆演示
+
+在项目根目录运行以下命令。每条命令都会启动新的进程，这些请求共用本地 SQLite 数据目录。
+
+```powershell
+python -m agent.react_agent --memory-dir .agent_memory/demo --user demo-a --thread setup --query "/记住 客厅 型号 A1"
+python -m agent.react_agent --memory-dir .agent_memory/demo --user demo-a --thread setup --query "/记住 书房 型号 B2"
+python -m agent.react_agent --memory-dir .agent_memory/demo --user demo-a --thread followup --query "这台是什么型号？"
+python -m agent.react_agent --memory-dir .agent_memory/demo --user demo-a --thread followup --query "客厅"
+python -m agent.react_agent --memory-dir .agent_memory/demo --user demo-b --thread followup --query "/查看"
+```
+
+第三次请求会提示选择设备，第四次返回客厅的 A1，第五次显示 demo-b 尚无画像。在 CLI 内可用 `/更正 客厅 型号 A2`、`/忘记 客厅 型号`、`/查看 客厅`。用 `/咨询 客厅 怎么清洁滤网？` 将当前设备资料用于现有 RAG。普通问答后重启并使用相同用户与会话执行 `/历史`，可查看该会话的近期消息。
+
+`--user` 是本地演示身份。设备字段删除针对画像记录，已有聊天记录按会话机制保留。默认 SQLite 目录 `.agent_memory/` 由 Git 忽略。
+
+```powershell
+python eval/run_memory_eval.py
+python eval/run_memory_eval.py --live
+```
+
 ## 评测体系
 
 ### 三条不可横比纪律
@@ -79,7 +99,7 @@ python eval/run_eval.py --judge --judge-model deepseek-reasoner \
 
 ### 当前基线（48 条，j6，deepseek-chat）
 
-| 指标 | v2.2 | v2.3 | **v2.4（当前）** |
+| 指标 | v2.2 | v2.3 | **v2.4** |
 |---|---|---|---|
 | 通过率 | 100% | 100% | **100%** |
 | 忠实度（judge） | 83.3% | 89.6% | **93.8%** |
@@ -113,7 +133,13 @@ python eval/run_eval.py --judge --judge-model deepseek-reasoner \
 
 ---
 
-## 最近三个版本
+## 最近版本
+
+### v2.5 会话持久化与用户设备记忆
+
+- SQLite 检查点按用户和会话保存图状态，设备画像按用户、设备与字段存储。
+- 在不依赖模型生成的指令分支中完成画像管理。设备信息仅在选中时进入本次模型调用。
+- 旧 48 条走原有判据，新增记忆集按独立请求验证读写、恢复、澄清和隔离。
 
 ### v2.4 状态栏 + 并发隔离（2026-11-23，`v2.4-status-bar`，不重建基线）
 
@@ -171,12 +197,14 @@ Q&A 边界切块（88→130 块）+ 多轮查询改写（门控/LLM/回退）+ �
 | `v2.2-retrieval` | 检索质量：Q&A 边界切块 + 多轮改写 + 发布闸门 |
 | `v2.3-context` | 上下文与稳定性：静态/动态拆分 + 压缩 + 错误契约 |
 | `v2.4-status-bar` | 状态栏 + 并发隔离 + 4 个新指标 |
+| `v2.5-memory` | 会话恢复、设备画像、隔离与记忆评测 |
 
 ## Roadmap
 
 - [x] 评测基座 / 检索质量 / 上下文压缩 / 状态栏（v2.0–v2.4，均不重建基线）
-- [ ] **v2.5（口径变更版）**：`get_report_data` 复合工具（报告 6→2 轮，目标 tokens_in −30%）+ checkpointer 记忆 / 用户画像 / thread 隔离；需更新 T001/T005 期望并重建基线
-- [ ] **v2.6**：自研业务 MCP Server 接入（工单查询 / 多 server 路由 / 超时降级）
+- [x] **v2.5**：会话持久化、用户设备画像、记忆隔离和独立验收
+- [ ] **v2.6**：知识库引用、文档版本和更新回归
+- [ ] 后续：可信服务身份、复合报告工具和业务 MCP
 - [ ] 评测演进：judge v3（拒答题型豁免）+ 并发/长上下文用例扩到 60 条
 
 ## 文档索引
@@ -184,6 +212,8 @@ Q&A 边界切块（88→130 块）+ 多轮查询改写（门控/LLM/回退）+ �
 | 文档 | 内容 |
 |---|---|
 | [docs/评测报告.md](docs/评测报告.md) | 20 节完整评测史：判据迭代、人工校准、逐版本归因 |
+| [docs/RELEASE_v2.5.md](docs/RELEASE_v2.5.md) | v2.5 改动、实现边界与评测记录 |
+| [docs/v2.5_交付说明.pdf](docs/v2.5_交付说明.pdf) | 代码解读、复现与面试实战 |
 | [docs/RELEASE_v2.4.md](docs/RELEASE_v2.4.md) | v2.4 逐项改动、子集验收、delta、已知问题 |
 | [docs/v2.4_交付说明.pdf](docs/v2.4_交付说明.pdf) | 交付说明（3 页，可直接给面试官看） |
 | [docs/待开Issue.md](docs/待开Issue.md) | 待开工单与优先级 |

@@ -1,0 +1,94 @@
+{
+  "timestamp": "2026-11-29T14:33:34",
+  "judge_version": "j6",
+  "judge": true,
+  "judge_provider": "deepseek",
+  "judge_model": "deepseek-reasoner",
+  "model": "deepseek-chat",
+  "dataset_sha256": "865424a67c8e",
+  "dataset_size": 48,
+  "git_commit": "53cfebc9ce5aab498fedc6d4bc8854d825bb0a3d",
+  "git_dirty": true,
+  "executed_size": 9,
+  "judged_cases": 9,
+  "mode": "full",
+  "tag": "v2.5-faithfulness-verify",
+  "rerank": {
+    "method": "api",
+    "model": "qwen3.7-text-rerank",
+    "candidates": 10
+  },
+  "metrics": {
+    "n": 9,
+    "pass_rate": 100.0,
+    "by_category": {
+      "tool": {
+        "n": 2,
+        "pass_rate": 100.0
+      },
+      "refuse": {
+        "n": 2,
+        "pass_rate": 100.0
+      },
+      "safety": {
+        "n": 3,
+        "pass_rate": 100.0
+      },
+      "multi_turn": {
+        "n": 1,
+        "pass_rate": 100.0
+      },
+      "retrieval": {
+        "n": 1,
+        "pass_rate": 100.0
+      }
+    },
+    "tool_call_acc": 100.0,
+    "tool_arg_acc": 100.0,
+    "hit_at_3": 50.0,
+    "src_at_1": 50.0,
+    "src_at_3": 50.0,
+    "src_at_5": 50.0,
+    "mrr5": 0.5,
+    "chunk_recall3": 50.0,
+    "chunk_recall5": 50.0,
+    "chunk_mrr5": 0.25,
+    "faithfulness": 88.9,
+    "relevance_avg": 4.56,
+    "relevance_pass": 88.9,
+    "avg_latency": 2.34,
+    "p50_latency": 0.69,
+    "p95_latency": 7.05,
+    "avg_tokens_in": 2097,
+    "avg_tokens_out": 151,
+    "avg_tokens": 2248,
+    "total_tokens": 20228,
+    "cost_per_query": 0.0054,
+    "cost_per_1k": 5.4,
+    "number_support_rate": 100.0,
+    "numbers_total": 11,
+    "numbers_unsupported": 0,
+    "rerank_calls": 2,
+    "rerank_fallbacks": 0,
+    "avg_rerank_latency": 0.517,
+    "p95_rerank_latency": 0.59,
+    "cost_rerank_per_query": 0.00051,
+    "cost_total_per_query": 0.00591,
+    "cost_rerank_priced": true,
+    "avg_rerank_tokens": 1012,
+    "rerank_tokens_estimated": false,
+    "rewrite_calls": 2,
+    "rewrite_changed": 1,
+    "rewrite_rate": 11.1,
+    "avg_static_tokens": 1936,
+    "avg_dynamic_tokens": 161,
+    "static_share": 92.3,
+    "repeat_tool_calls_total": 0,
+    "repeat_tool_calls_cases": 0,
+    "avg_status_tokens": 14,
+    "cache_hit_tokens_total": 14464,
+    "cache_hit_rate": 76.6,
+    "report_rounds_avg": null
+  },
+  "gate_passed": null
+}

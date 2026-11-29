@@ -1,0 +1,36 @@
+{
+  "dataset_sha256": "38318c8f8e94c4a23612248efbd470c20dcd346d8e513e030496f1b8c0a8a603",
+  "git_commit": "652c580686e2eaca9649242b330cc5b83c55c525",
+  "source_sha256": {
+    "agent/react_agent.py": "44d24d8d9f3b272d8aeef5100302c2b3541f5d294ac1c3e4d29231015950afeb",
+    "agent/device_memory.py": "e28e781affacc70dcfc349f83a378c7f9867d201e1acd69b005e1d68ca448f10",
+    "agent/tools/middleware.py": "7735b8d933977711e3ee6a42fd215624268e90aab33f2c00d157bb73203cf7cb",
+    "eval/run_memory_eval.py": "d666b294700f025167b084bdbe6a1e4c75be4326d21948521f2aeba9bb3cda06"
+  },
+  "options": {
+    "live": true
+  },
+  "completed_at": "2026-11-29T02:44:54+08:00",
+  "new_process_per_phase": true,
+  "case_status": {
+    "MEM01": true,
+    "MEM02": true,
+    "MEM03": true,
+    "MEM04": true,
+    "MEM05": true,
+    "MEM06": true,
+    "MEM07": true,
+    "MEM08": true,
+    "MEM09": true
+  },
+  "passed": 9,
+  "total": 9,
+  "requests": 34,
+  "agent_model": "deepseek-chat",
+  "outer_input_tokens": 9096,
+  "outer_output_tokens": 662,
+  "outer_estimated_yuan": 0.023488,
+  "cost_scope": "主 Agent 模型按项目价格表估算，工具内部调用及检索费用未纳入",
+  "local_request_median_ms": 8.67,
+  "profile_route_median_ms": 5.989
+}
