@@ -15,7 +15,9 @@ from agent.device_memory import DeviceMemory, HELP
 from agent.tools.agent_tools import (USER_ID, rag_summarize, get_weather, get_user_location, get_user_id,
                                     get_current_month, fetch_external_data, fill_context_for_report)
 from agent.tools.context_middleware import build_context_middlewares
-from agent.tools.middleware import monitor_tool, log_before_model, report_prompt_switch
+from agent.tools.middleware import (
+    monitor_tool, log_before_model, report_prompt_switch, refuse_other_users_report,
+)
 from agent.tools.status_middleware import build_status_middlewares
 from model.factory import build_chat_model
 from utils.config_handler import context_conf
@@ -40,7 +42,7 @@ class ReactAgent:
                 system_prompt=load_system_prompts(),
                 tools=[rag_summarize, get_weather, get_user_location, get_user_id,
                        get_current_month, fetch_external_data, fill_context_for_report],
-                middleware=[monitor_tool, log_before_model, report_prompt_switch,
+                middleware=[refuse_other_users_report, monitor_tool, log_before_model, report_prompt_switch,
                             ToolRetryMiddleware(max_retries=2,
                                                 tools=["get_weather", "fetch_external_data"],
                                                 on_failure="continue"),
@@ -105,7 +107,8 @@ class ReactAgent:
                         if isinstance(message, AIMessage) and message.id not in seen:
                             seen.add(message.id)
                             usage = message.usage_metadata or {}
-                            trace["model_calls"] += 1
+                            if message.response_metadata or usage or message.tool_calls:
+                                trace["model_calls"] += 1
                             trace["tools"].extend(call["name"] for call in message.tool_calls)
                             trace["tokens_in"] += usage.get("input_tokens", 0)
                             trace["tokens_out"] += usage.get("output_tokens", 0)

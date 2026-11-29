@@ -1,13 +1,37 @@
 import json
+import re
 from typing import Callable
 from utils.prompt_loader import load_system_prompts, load_report_prompts
 from langchain.agents import AgentState
-from langchain.agents.middleware import wrap_tool_call, before_model, dynamic_prompt, ModelRequest
+from langchain.agents.middleware import wrap_tool_call, before_agent, before_model, dynamic_prompt, ModelRequest
 from langchain.tools.tool_node import ToolCallRequest
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.runtime import Runtime
 from langgraph.types import Command
 from utils.logger_handler import logger
+from agent.tools.agent_tools import CURRENT_USER_ID
+
+_REPORT_TERMS = ("报告", "使用记录", "使用数据", "使用情况", "清洁效率", "耗材状态")
+_ACCOUNT_MENTION = re.compile(r"(?:用户|账号|账户)(?:\s*ID)?\s*[:：#]?\s*([A-Za-z0-9_-]+)", re.I)
+REPORT_DENIED = "无法查询其他用户的使用记录，仅限查询本人数据。"
+
+
+@before_agent(can_jump_to=["end"])
+def refuse_other_users_report(state: AgentState, runtime: Runtime):
+    for message in reversed(state["messages"]):
+        if message.type == "human":
+            text = message.text
+            break
+    else:
+        return None
+    if not any(term in text for term in _REPORT_TERMS):
+        return None
+
+    owner = (runtime.context or {}).get("demo_user_id") or CURRENT_USER_ID
+    accounts = _ACCOUNT_MENTION.findall(text)
+    if any(account != str(owner) for account in accounts):
+        return {"messages": [AIMessage(content=REPORT_DENIED)], "jump_to": "end"}
+    return None
 
 def _sync_recent_turns(state) -> None:
     """v2.4：把最近轮次写进 ContextVar。
