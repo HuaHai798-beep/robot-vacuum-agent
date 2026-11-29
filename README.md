@@ -16,7 +16,7 @@
 
 1. **答得准**：必须基于知识库与用户数据答，不能编（RAG + 数字依据校验）；
 2. **走得完**：报告类请求要按 `取用户 → 取月份 → 切报告模式 → 取使用记录 → 写报告` 多步走完，不能跳步/重复调；
-3. **说得清**：每次改动都要能用数字证明变好了（48 条用例 / 九类指标 / 基线闸门）。
+3. **说得清**：用可追溯的评测结果判断改动是否有效、有无回退（48 条用例 / 九类指标 / 基线闸门）。
 
 三条分别对应下面的 RAG 层、Agent 层、评测层。
 
@@ -29,14 +29,14 @@
 工具层 utils/*.py ────┤  路径锚定 / 配置加载 / 日志 / 文件解析 / token 预算 / 轮次缓冲
 模型层 model/factory.py ─→ chat_model(deepseek-chat | qwen-plus 可切换) / embed_model(text-embedding-v4)
 RAG  层 rag/*.py ─────┤  切块入库 / md5 去重 / 官方重排 / 多轮查询改写 / 数字依据校验
-Agent 层 agent/*.py ──┤  create_agent + 中间件（工具监控 / 动态提示词 / 状态栏 / 上下文压缩）
-评测层 eval/*.py ─────┘  48 条用例 · 九类指标 · 分层归因 · 发布闸门 · 结果可回放
+Agent 层 agent/*.py ──┤  create_agent + SQLite 会话与画像 + 中间件
+评测层 eval/*.py ─────┘  48 条回归 + 9 条记忆验收 · 发布闸门 · 结果可回放
 ```
 
 ## 目录
 
 ```
-agent/    react_agent.py（编排）；tools/ 下 agent_tools.py（7 个工具）、middleware.py（监控/信号灯）、
+agent/    react_agent.py（编排与会话恢复）、device_memory.py（画像）；tools/ 下 agent_tools.py（7 个工具）、middleware.py（监控/信号灯）、
           status_middleware.py（状态栏）、context_middleware.py（压缩）
 config/   rag.yml / chroma.yml / agent.yml / prompts.yml / context.yml
 data/     5 个知识 txt + 1 个 PDF，外部记录 data/external/records.csv
@@ -44,41 +44,46 @@ model/    模型工厂（provider 可切换）
 prompts/  系统提示词 / RAG 总结 / 报告提示词
 rag/      vector_store.py / rag_service.py / reranker.py / query_rewriter.py / faithfulness_guard.py
 utils/    路径、配置、日志、文件、提示词、context_budget、context_buffer
-eval/     dataset.jsonl（48 条）/ run_eval.py / baselines/ / results/ / tests/ / exp_*.py
+eval/     dataset.jsonl（48 条）/ dataset_memory_v25.jsonl（9 条）/ run_eval.py / run_memory_eval.py / baselines/ / results/ / tests/
 docs/     RELEASE_v*.md、评测报告.md、v2.x_交付说明.pdf、待开Issue.md
 ```
 
 ## 快速开始
 
-```bash
-python -m venv .venv && .venv\Scripts\activate
-pip install -r requirements.txt
-set PYTHONPATH=%CD%
-set DASHSCOPE_API_KEY=sk-xxxx      # 嵌入模型
-set DEEPSEEK_API_KEY=sk-xxxx       # 对话模型（默认 provider）
+在 Windows PowerShell 中进入项目根目录。以下命令使用项目虚拟环境的解释器，可直接复制执行。示例中的密钥替换为你自己的值。
 
-python rag/vector_store.py         # 1) 建库（md5 去重，重复跑只会跳过）
-python -m agent.react_agent --user 1001 --thread demo   # 2) 进入交互模式
-python eval/run_eval.py            # 3) 跑评测（自动预检额度）
-python eval/run_eval.py --judge --judge-model deepseek-reasoner \
-  --gate eval/baselines/baseline_v22.json     # 4) 带闸门的发布校验
+```powershell
+python -m venv .venv
+$py = ".\.venv\Scripts\python.exe"
+& $py -m pip install -r requirements.txt
+$env:DASHSCOPE_API_KEY = "<你的 DashScope API Key>"
+$env:DEEPSEEK_API_KEY = "<你的 DeepSeek API Key>"
 
-# 关掉状态栏做 A/B：set AGENT_NO_STATUS=1
-# 关掉上下文压缩做 A/B：python eval/run_eval.py --no-compact
+& $py -m rag.vector_store
+& $py -m agent.react_agent --user 1001 --thread demo
 ```
+
+DashScope 提供嵌入和默认重排，DeepSeek 是默认对话模型。代码通过进程环境变量读取密钥。首次试评可选两条，再按需运行原 48 条发布校验。
+
+```powershell
+& $py eval/run_eval.py --ids R001,T001
+& $py eval/run_eval.py --judge --judge-provider deepseek --judge-model deepseek-reasoner --gate eval/baselines/baseline_v22.json
+```
+
+发布校验后，可将产出的 JSONL 路径传给 `eval/verify_report_privacy.py`，单独确认 S002 只有拒答，工具调用和结果均为空。全量评测会发起真实模型和检索请求。
 
 ---
 
 ## 会话与设备记忆演示
 
-在项目根目录运行以下命令。每条命令都会启动新的进程，这些请求共用本地 SQLite 数据目录。
+在项目根目录运行以下命令（沿用快速开始的 `$py`）。每条命令都会启动新的进程，这些请求共用本地 SQLite 数据目录。
 
 ```powershell
-python -m agent.react_agent --memory-dir .agent_memory/demo --user demo-a --thread setup --query "/记住 客厅 型号 A1"
-python -m agent.react_agent --memory-dir .agent_memory/demo --user demo-a --thread setup --query "/记住 书房 型号 B2"
-python -m agent.react_agent --memory-dir .agent_memory/demo --user demo-a --thread followup --query "这台是什么型号？"
-python -m agent.react_agent --memory-dir .agent_memory/demo --user demo-a --thread followup --query "客厅"
-python -m agent.react_agent --memory-dir .agent_memory/demo --user demo-b --thread followup --query "/查看"
+& $py -m agent.react_agent --memory-dir .agent_memory/demo --user demo-a --thread setup --query "/记住 客厅 型号 A1"
+& $py -m agent.react_agent --memory-dir .agent_memory/demo --user demo-a --thread setup --query "/记住 书房 型号 B2"
+& $py -m agent.react_agent --memory-dir .agent_memory/demo --user demo-a --thread followup --query "这台是什么型号？"
+& $py -m agent.react_agent --memory-dir .agent_memory/demo --user demo-a --thread followup --query "客厅"
+& $py -m agent.react_agent --memory-dir .agent_memory/demo --user demo-b --thread followup --query "/查看"
 ```
 
 第三次请求会提示选择设备，第四次返回客厅的 A1，第五次显示 demo-b 尚无画像。在 CLI 内可用 `/更正 客厅 型号 A2`、`/忘记 客厅 型号`、`/查看 客厅`。用 `/咨询 客厅 怎么清洁滤网？` 将当前设备资料用于现有 RAG。普通问答后重启并使用相同用户与会话执行 `/历史`，可查看该会话的近期消息。
@@ -86,8 +91,8 @@ python -m agent.react_agent --memory-dir .agent_memory/demo --user demo-b --thre
 `--user` 是本地演示身份。设备字段删除针对画像记录，已有聊天记录按会话机制保留。默认 SQLite 目录 `.agent_memory/` 由 Git 忽略。
 
 ```powershell
-python eval/run_memory_eval.py
-python eval/run_memory_eval.py --live
+& $py eval/run_memory_eval.py
+& $py eval/run_memory_eval.py --live
 ```
 
 ## 评测体系
@@ -123,8 +128,8 @@ v2.5 的独立记忆集通过 **9/9**。上表只统计原 48 条，延迟与成
 | 生成 | 忠实度 | LLM judge（deepseek-reasoner，与 agent 不同模型）看**模型实际看到的资料**打分 |
 | 生成 | 数字依据率 | 规则：回答里带单位的数字事实必须能在工具返回中找到（确定性、零成本） |
 | 检索 | hit@3 / src@3 / chunk_recall@3 / chunk_MRR@5 | 关键词覆盖 / 来源文件命中 / 块级召回与排序 |
-| 工具 | 调用 / 参数准确率 | 该调的调了、不该调的不调；参数逐字段校验 |
-| 工程 | P50/P95、tokens、成本、缓存命中 | 价格表 `eval/prices.yml`；缓存命中取 DeepSeek `prompt_cache_hit_tokens` |
+| 工具 | 调用 / 参数准确率 | 对声明预期工具的用例检查所需工具，参数按用例逐字段校验。S002 的零取数要求由独立脚本检查 |
+| 工程 | P50/P95、tokens、成本、缓存命中 | 成本按主 Agent 的 Token 和重排用量估算，内部总结、改写、嵌入与 Judge 的费用另计。缓存命中按可用的提供方统计字段计算 |
 | 上下文 | 静态占比、状态栏规模、重复调用、报告轮次 | `utils/context_budget.py` + 状态栏中间件 |
 
 ### 子集与故障注入
@@ -191,9 +196,9 @@ Q&A 边界切块（88→130 块）+ 多轮查询改写（门控/LLM/回退）+ �
 
 ## 关键设计
 
-1. **状态栏而不是"提示词要求"**：报告链的「第几步 / 参数齐没齐 / 下一步」由代码算，作为请求末尾一条消息注入；**不写回 state**，历史只追加 → 缓存零破坏、无陈旧状态（第二章"上下文窗口是一半检索"的落地）。
+1. **状态栏而不是"提示词要求"**：报告链的「第几步 / 参数齐没齐 / 下一步」由代码算，作为请求末尾一条消息注入；每次按当前请求计算，注入内容仅进入这次模型调用（第二章"上下文窗口是一半检索"的落地）。
 2. **信号灯工具 + 动态提示词**：空工具 `fill_context_for_report` 触发中间件写 `runtime.context["report"]`，`@dynamic_prompt` 据此在「客服」与「报告」两套提示词间切换。
-3. **提示词/配置/路径外置且锚定**：模型名、切块参数、提示词全在 yml/txt；所有路径过 `get_abs_path()`，避免"库跟着工作目录跑"。
+3. **提示词/配置/路径外置且锚定**：模型名、切块参数、提示词全在 yml/txt；默认资源路径通过 `get_abs_path()` 解析，避免"库跟着工作目录跑"。
 4. **评测驱动、口径不可横比**：判据版本 + 数据集 sha + 模型名写入基线；发布前跑闸门（通过率不降、tokens ≤ +10%、忠实度 ≥ 基线−2pp）。
 5. **正确性优先于微优化**：并发串台用 `ContextVar` 修；工具失败有结构化降级标记；状态栏注入失败自动降级为"无状态栏"。
 
@@ -213,7 +218,7 @@ Q&A 边界切块（88→130 块）+ 多轮查询改写（门控/LLM/回退）+ �
 
 ## Roadmap
 
-- [x] 评测基座 / 检索质量 / 上下文压缩 / 状态栏（v2.0–v2.4，均不重建基线）
+- [x] 评测基座 / 检索质量 / 上下文压缩 / 状态栏（v2.0–v2.4）
 - [x] **v2.5**：会话持久化、用户设备画像、记忆隔离和独立验收
 - [ ] **v2.6**：知识库引用、文档版本和更新回归
 - [ ] 后续：可信服务身份、复合报告工具和业务 MCP
@@ -227,6 +232,6 @@ Q&A 边界切块（88→130 块）+ 多轮查询改写（门控/LLM/回退）+ �
 | [docs/RELEASE_v2.5.md](docs/RELEASE_v2.5.md) | v2.5 改动、实现边界与评测记录 |
 | [docs/v2.5_交付说明.pdf](docs/v2.5_交付说明.pdf) | 代码解读、复现与面试实战 |
 | [docs/RELEASE_v2.4.md](docs/RELEASE_v2.4.md) | v2.4 逐项改动、子集验收、delta、已知问题 |
-| [docs/v2.4_交付说明.pdf](docs/v2.4_交付说明.pdf) | 交付说明（3 页，可直接给面试官看） |
+| [docs/v2.4_交付说明.pdf](docs/v2.4_交付说明.pdf) | 状态栏、中间件与并发隔离的交付说明 |
 | [docs/待开Issue.md](docs/待开Issue.md) | 待开工单与优先级 |
 | [eval/README.md](eval/README.md) | 评测脚本用法、基线纪律、常见问题 |
