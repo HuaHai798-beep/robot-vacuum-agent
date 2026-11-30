@@ -34,3 +34,21 @@
 | 模拟模型抛出异常  | 离线 HTTP 测试返回 503，响应为「客服暂不可用，请稍后重试。」                      |
 
 现场不方便请求模型时，可以直接展示上表以及实答节选「资料未标注该型号专属步骤」。实测 HTTP 请求已完成。Windows 退出时临时 SQLite 文件清理遇到锁，随后确认验收服务已经退出。
+
+## 2026-11-30 干净克隆复核
+
+从 GitHub 重新克隆到全新目录，按 README 走一遍「安装依赖 → 设置环境变量 → 构建知识库 → 启动服务 → 发请求」，用于确认「别人 clone 后能跑」。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| 克隆目录 | `D:\tmp\agent-clone-check`（全新目录，独立虚拟环境） |
+| 依赖安装 | `pip install -r requirements-api.txt` 成功 |
+| 建库 | 5 个 TXT 共 **130 块**（100 / 10 / 11 / 4 / 5）；同名 PDF 无可用文本，跳过 |
+| `--stats` | `块数: 130 | md5 记录: 5 条 | 当前参数指纹: 36569acb` |
+| 启动 | `uvicorn api.server:app --host 127.0.0.1 --port 8001`，`AGENT_API_MEMORY_DIR=.agent_memory/clonecheck` |
+| `/health` | HTTP 200，`{"status": "ok", "chunks": 130}` |
+| `/chat` | HTTP 200，`thread_id=next`，返回「客厅的型号是A1。」（该克隆记忆目录中已登记客厅设备） |
+| `X-Request-ID` | 响应头带请求 ID（本轮 `580a32d8ce24addb7cc314425cef05e`），可在 `logs/` 追溯 |
+
+结论：**从空目录 clone 后，按 README 可以完成建库、启动和真实问答**。本轮只做必要的真实请求，未重跑 48 条评测，原结果仍引用 `eval/results/v25_release.jsonl`。
+
