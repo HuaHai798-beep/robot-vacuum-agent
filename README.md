@@ -63,6 +63,9 @@ $env:DEEPSEEK_API_KEY = "<你的 DeepSeek API Key>"
 & $py -m agent.react_agent --user 1001 --thread demo
 ```
 
+> ⚠️ **首次运行必须先建库**：`& $py -m rag.vector_store`。跳过这一步，检索会为空、回答"资料未覆盖"。建库后用 `& $py -m rag.vector_store --stats` 确认块数（约 130）。
+> 也可以直接运行 `.\scripts\setup.ps1`：自动建 venv、装依赖、检查 Key、建库并打印块数。
+
 DashScope 提供嵌入和默认重排，DeepSeek 是默认对话模型。代码通过进程环境变量读取密钥。首次试评可选两条，再按需运行原 48 条发布校验。
 
 ```powershell

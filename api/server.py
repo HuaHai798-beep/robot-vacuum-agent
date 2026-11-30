@@ -1,6 +1,7 @@
 """Local HTTP entry point for the robot vacuum Agent."""
 
 import os
+import sqlite3
 from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -11,6 +12,7 @@ from uuid import uuid4
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
+from utils.config_handler import chroma_conf
 from utils.logger_handler import logger
 from utils.path_tool import get_abs_path
 
@@ -71,9 +73,29 @@ async def log_request(request: Request, call_next):
     return response
 
 
+def _chunk_count() -> int | None:
+    """Count indexed chunks without loading embeddings (read-only SQLite query)."""
+    try:
+        db = Path(get_abs_path(chroma_conf["persist_directory"])) / "chroma.sqlite3"
+        if not db.exists():
+            return 0
+        con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=5)
+        try:
+            row = con.execute(
+                "select count(*) from embedding_metadata where key='chroma:document'"
+            ).fetchone()
+            return int(row[0]) if row else 0
+        finally:
+            con.close()
+    except Exception:
+        logger.warning("[api]无法读取向量库块数", exc_info=True)
+        return None
+
+
 @app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
+def health() -> dict[str, object]:
+    chunks = _chunk_count()
+    return {"status": "ok" if chunks else "degraded", "chunks": chunks}
 
 
 @app.post("/chat", response_model=ChatResponse, responses={503: {"description": "Agent 暂不可用"}})
