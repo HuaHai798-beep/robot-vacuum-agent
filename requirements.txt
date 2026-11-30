@@ -12,3 +12,4 @@ dashscope==2.0.3
 PyYAML==6.0.3
 jieba==0.42.1
 streamlit==1.67.0
+pypdf==7.0.0

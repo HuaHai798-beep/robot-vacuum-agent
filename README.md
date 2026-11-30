@@ -74,6 +74,39 @@ DashScope 提供嵌入和默认重排，DeepSeek 是默认对话模型。代码�
 
 ---
 
+## 本地 HTTP API
+
+沿用快速开始的 PowerShell、虚拟环境和进程环境变量。首次使用先执行 `& $py -m rag.vector_store` 建库，再启动服务。
+
+```powershell
+& $py -m pip install -r requirements-api.txt
+$env:AGENT_USER_ID = "demo-a"
+& $py -m uvicorn api.server:app --host 127.0.0.1 --port 8000
+```
+
+用浏览器打开 [Swagger UI](http://127.0.0.1:8000/docs)，或在第二个 PowerShell 窗口依次发送以下请求。以下示例用已登记的两台设备触发澄清。
+
+```powershell
+$url = "http://127.0.0.1:8000/chat"
+function Send-Chat($message, $thread) {
+    $json = @{message = $message; thread_id = $thread} | ConvertTo-Json -Compress
+    $body = [System.Text.Encoding]::UTF8.GetBytes($json)
+    Invoke-RestMethod -Uri $url -Method Post -ContentType "application/json; charset=utf-8" -Body $body
+}
+Send-Chat "/记住 客厅 型号 A1" "setup"
+Send-Chat "/记住 书房 型号 B2" "setup"
+Send-Chat "这台是什么型号？" "followup"
+Send-Chat "客厅" "followup"
+```
+
+前两次登记设备。第三次会询问客厅还是书房，第四次使用同一 `thread_id` 接续澄清并返回 A1。接口返回 `thread_id` 和 `answer`。空消息和额外字段返回 HTTP 422，Agent 抛出异常或未生成可用回答时返回 HTTP 503。
+
+API 默认使用本地 `.agent_memory/api/`，可用 `AGENT_API_MEMORY_DIR` 指定目录。服务启动时从 `AGENT_USER_ID` 读取演示身份，默认 `1001`。每个本地服务进程使用一个服务端配置的演示身份。客户端通过 `thread_id` 切换会话，请求体只接受 `message` 和 `thread_id`。演示服务仅在本机回环地址启动。
+
+`GET /health` 在服务完成启动后返回 `{"status":"ok"}`，探活不会调用模型。HTTP 响应头中的 `X-Request-ID` 由服务端生成。遇到 503 时，可用该值在 `logs/` 查找同一条请求日志，核对路由、状态码和耗时。
+
+完整演示见 [API 演示记录](docs/API演示.md)。
+
 ## 会话与设备记忆演示
 
 在项目根目录运行以下命令（沿用快速开始的 `$py`）。每条命令都会启动新的进程，这些请求共用本地 SQLite 数据目录。

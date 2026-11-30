@@ -74,7 +74,7 @@ class ReactAgent:
         config = {"configurable": {"thread_id": key}}
         trace = {} if trace is None else trace
         trace.update(operation="chat", read={}, written={}, model_calls=0, tools=[],
-                     tokens_in=0, tokens_out=0, memory_ms=0.0)
+                     tokens_in=0, tokens_out=0, memory_ms=0.0, failed=False)
         lock = self.session_locks[hash(key) % len(self.session_locks)]
         with lock:
             try:
@@ -117,8 +117,11 @@ class ReactAgent:
                     if not persistent and latest.content:
                         yield latest.text.strip() + "\n"
                 if persistent:
+                    if not answer:
+                        trace["failed"] = True
                     yield (answer or "这次没有生成可用回答。") + "\n"
             except Exception as exc:
+                trace["failed"] = True
                 logger.error("[agent]执行失败：%s", type(exc).__name__)
                 yield "这次查询出了点问题，请稍后重试。\n"
             finally:
