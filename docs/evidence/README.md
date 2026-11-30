@@ -31,4 +31,10 @@
 
 ## 视频
 
-演示录像 `demo_75s.mp4` 体积较大，保存在本地或网盘，未提交仓库；面试材料中可放链接。
+完整演示录像（4 分 04 秒，720p，约 3.8 MB）见 GitHub Release：
+
+- 下载：[demo_720p.mp4](https://github.com/HuaHai798-beep/robot-vacuum-agent/releases/download/v2.6-demo/demo_720p.mp4)
+- Release 页：<https://github.com/HuaHai798-beep/robot-vacuum-agent/releases/tag/v2.6-demo>
+- 内容：干净克隆建库 130 块；Swagger 演示两台设备、跨会话澄清、RAG 依据、422/拒答；CLI 账户隔离。
+
+视频不进 Git（`docs/evidence/*.mp4` 已忽略），本地保留一份 `docs/evidence/demo_720p.mp4` 作为备份。

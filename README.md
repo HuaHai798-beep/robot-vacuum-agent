@@ -303,3 +303,4 @@ $env:DASHSCOPE_API_KEY = $env:DASHSCOPE_API_KEY.Trim()
 | [docs/待开Issue.md](docs/待开Issue.md) | 待开工单与优先级 |
 | [eval/README.md](eval/README.md) | 评测脚本用法、基线纪律、常见问题 |
 | [docs/evidence/README.md](docs/evidence/README.md) | 演示与干净克隆的截图证据 |
+| [演示录像（4 分钟）](https://github.com/HuaHai798-beep/robot-vacuum-agent/releases/tag/v2.6-demo) | 记忆/RAG/边界完整演示（Release 附件） |
