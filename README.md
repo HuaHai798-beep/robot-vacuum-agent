@@ -260,6 +260,37 @@ Q&A 边界切块（88→130 块）+ 多轮查询改写（门控/LLM/回退）+ �
 - [ ] 后续：可信服务身份、复合报告工具和业务 MCP
 - [ ] 评测演进：judge v3（拒答题型豁免）+ 并发/长上下文用例扩到 60 条
 
+## 常见问题（FAQ）
+
+### 建库后显示 `块数: 0` / `401 InvalidApiKey`
+
+建库必须用有效的 `DASHSCOPE_API_KEY`（嵌入与重排都走 DashScope）。先去掉可能的空格/换行，再直接测 Key：
+
+```powershell
+$env:DASHSCOPE_API_KEY = $env:DASHSCOPE_API_KEY.Trim()
+& .\.venv\Scripts\python.exe -c "from dashscope import TextEmbedding; r=TextEmbedding.call(model='text-embedding-v4', input='test'); print(r.status_code, r.code)"
+```
+
+- 输出 `200` → 重跑 `& .\.venv\Scripts\python.exe -m rag.vector_store --stats`，期望 **130 块**；
+- 输出 `401` → Key 无效/过期/带占位符，去百炼控制台重新复制；
+- 直接调用 200 但建库仍 401 → 单独测 langchain 包装层：
+
+```powershell
+& .\.venv\Scripts\python.exe -c "from langchain_community.embeddings import DashScopeEmbeddings; e=DashScopeEmbeddings(model='text-embedding-v4'); print(len(e.embed_query('test')))"
+```
+
+### `scripts/setup.ps1` 报 `index build produced 0 chunks`
+
+说明 Key 无效或 `data/` 缺失。脚本现在会 fail-fast，不再把 0 块当成成功；按上一条排查 Key 后重跑。
+
+### PowerShell 5.1 中文乱码
+
+先 `chcp 65001` 并设置 `[Console]::OutputEncoding = [Text.Encoding]::UTF8`；或改用 `pwsh`/浏览器 Swagger 演示。
+
+### `git push` 报 `Connection was reset` / `Could not resolve host`
+
+网络到 GitHub 不稳定，重试几次、换手机热点或代理；提交不会丢，恢复后再 `git push origin main`。
+
 ## 文档索引
 
 | 文档 | 内容 |

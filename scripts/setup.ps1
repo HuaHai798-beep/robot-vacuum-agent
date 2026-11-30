@@ -28,7 +28,11 @@ Write-Host "[3/4] building vector index (first run may take a few minutes) ..."
 if ($LASTEXITCODE -ne 0) { throw "rag.vector_store failed" }
 
 Write-Host "[4/4] index stats:"
-& $python -m rag.vector_store --stats
+$statsText = (& $python -m rag.vector_store --stats 2>&1 | Out-String)
+Write-Host $statsText.Trim()
+if ($statsText -match '块数:\s*0\b') {
+    throw "index build produced 0 chunks: check DASHSCOPE_API_KEY and data files."
+}
 
 Write-Host ""
 Write-Host "done. next: .\scripts\start_demo.ps1"
