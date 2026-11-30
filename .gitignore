@@ -25,6 +25,7 @@ md5.text
 *.bak
 *.bak_*
 logs/*.log
+docs/evidence/*.mp4
 
 # 本地密钥（如果你以后加了 .env）
 .env

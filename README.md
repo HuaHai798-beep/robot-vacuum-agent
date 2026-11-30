@@ -302,3 +302,4 @@ $env:DASHSCOPE_API_KEY = $env:DASHSCOPE_API_KEY.Trim()
 | [docs/v2.4_交付说明.pdf](docs/v2.4_交付说明.pdf) | 状态栏、中间件与并发隔离的交付说明 |
 | [docs/待开Issue.md](docs/待开Issue.md) | 待开工单与优先级 |
 | [eval/README.md](eval/README.md) | 评测脚本用法、基线纪律、常见问题 |
+| [docs/evidence/README.md](docs/evidence/README.md) | 演示与干净克隆的截图证据 |
