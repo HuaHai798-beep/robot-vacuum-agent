@@ -106,7 +106,7 @@ Send-Chat "客厅" "followup"
 
 API 默认使用本地 `.agent_memory/api/`，可用 `AGENT_API_MEMORY_DIR` 指定目录。服务启动时从 `AGENT_USER_ID` 读取演示身份，默认 `1001`。每个本地服务进程使用一个服务端配置的演示身份。客户端通过 `thread_id` 切换会话，请求体只接受 `message` 和 `thread_id`。演示服务仅在本机回环地址启动。
 
-`GET /health` 在服务完成启动后返回 `{"status":"ok"}`，探活不会调用模型。HTTP 响应头中的 `X-Request-ID` 由服务端生成。遇到 503 时，可用该值在 `logs/` 查找同一条请求日志，核对路由、状态码和耗时。
+`GET /health` 返回 `{"status": "ok"|"degraded", "chunks": <向量库块数>}`：`chunks` 为 0（例如未建库）时 `status` 为 `degraded`，探活不会调用模型。HTTP 响应头中的 `X-Request-ID` 由服务端生成。遇到 503 时，可用该值在 `logs/` 查找同一条请求日志，核对路由、状态码和耗时。
 
 完整演示见 [API 演示记录](docs/API演示.md)。
 
