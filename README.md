@@ -293,14 +293,16 @@ $env:DASHSCOPE_API_KEY = $env:DASHSCOPE_API_KEY.Trim()
 
 ## 文档索引
 
+> 建议阅读顺序：先看演示 → 再看评测 → 最后看版本记录。
+
 | 文档 | 内容 |
 |---|---|
+| [docs/API演示.md](docs/API演示.md) | Swagger 5 步演示 + 干净克隆复核记录 |
+| [docs/evidence/README.md](docs/evidence/README.md) | 11 张截图证据：克隆、记忆、RAG、422、账户隔离 |
+| [演示录像（4 分钟）](https://github.com/HuaHai798-beep/robot-vacuum-agent/releases/tag/v2.6-demo) | 记忆/RAG/边界完整演示（Release 附件） |
 | [docs/评测报告.md](docs/评测报告.md) | 20 节完整评测史：判据迭代、人工校准、逐版本归因 |
+| [eval/README.md](eval/README.md) | 评测脚本用法、基线纪律、常见问题 |
 | [docs/RELEASE_v2.5.md](docs/RELEASE_v2.5.md) | v2.5 改动、实现边界与评测记录 |
 | [docs/v2.5_交付说明.pdf](docs/v2.5_交付说明.pdf) | 代码解读、复现与面试实战 |
 | [docs/RELEASE_v2.4.md](docs/RELEASE_v2.4.md) | v2.4 逐项改动、子集验收、delta、已知问题 |
 | [docs/v2.4_交付说明.pdf](docs/v2.4_交付说明.pdf) | 状态栏、中间件与并发隔离的交付说明 |
-| [docs/待开Issue.md](docs/待开Issue.md) | 待开工单与优先级 |
-| [eval/README.md](eval/README.md) | 评测脚本用法、基线纪律、常见问题 |
-| [docs/evidence/README.md](docs/evidence/README.md) | 演示与干净克隆的截图证据 |
-| [演示录像（4 分钟）](https://github.com/HuaHai798-beep/robot-vacuum-agent/releases/tag/v2.6-demo) | 记忆/RAG/边界完整演示（Release 附件） |
